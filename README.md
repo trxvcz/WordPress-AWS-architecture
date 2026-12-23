@@ -1,16 +1,18 @@
 # WordPress AWS Architecture
 
-Projekt wdraża wielowarstwową architekturę WordPressa w AWS za pomocą Terraform. Infrastruktura obejmuje publiczne i prywatne podsieci, dwie instancje NAT, Application Load Balancer, Auto Scaling Group, Amazon Aurora MySQL, Amazon EFS oraz dwa serwery bastion.
+[Wersja polska](README.pl.md)
 
-## Architektura
+This project deploys a multi-tier WordPress architecture on AWS with Terraform. The infrastructure includes public and private subnets, two NAT instances, an Application Load Balancer, an Auto Scaling Group, Amazon Aurora MySQL, Amazon EFS and two bastion hosts.
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    user["Użytkownik"] -->|HTTP :80| alb["Application Load Balancer"]
+    user["User"] -->|HTTP :80| alb["Application Load Balancer"]
     admin["Administrator"] -->|SSH :22| nlb["Network Load Balancer"]
 
     subgraph vpc["VPC 10.1.0.0/16"]
-        subgraph public["Podsieci publiczne"]
+        subgraph public["Public subnets"]
             igw["Internet Gateway"]
             natA["NAT A"]
             natB["NAT B"]
@@ -18,7 +20,7 @@ flowchart LR
             nlb
         end
 
-        subgraph private["Podsieci prywatne"]
+        subgraph private["Private subnets"]
             bastionA["Bastion A"]
             bastionB["Bastion B"]
             asg["WordPress Auto Scaling Group"]
@@ -38,30 +40,30 @@ flowchart LR
     igw --> nlb
 ```
 
-## Zaimplementowane zasoby
+## Resources
 
-- VPC `10.1.0.0/16` z dwiema publicznymi i dwiema prywatnymi podsieciami.
-- Internet Gateway oraz dwie instancje EC2 pełniące rolę NAT.
-- Application Load Balancer kierujący ruch HTTP do grupy WordPress.
-- Auto Scaling Group dla instancji WordPress z polityką skalowania CPU.
-- Network Load Balancer obsługujący dostęp SSH do serwerów bastion.
-- Amazon Aurora MySQL 8.0 w podsieciach prywatnych.
-- Szyfrowany Amazon EFS dla współdzielonych plików WordPress.
-- Grupy zabezpieczeń ograniczające ruch między warstwami.
+- VPC `10.1.0.0/16` with two public and two private subnets.
+- Internet Gateway and two EC2 instances acting as NAT.
+- Application Load Balancer routing HTTP traffic to the WordPress group.
+- Auto Scaling Group for WordPress instances with a CPU-based scaling policy.
+- Network Load Balancer for SSH access to the bastion hosts.
+- Amazon Aurora MySQL 8.0 in private subnets.
+- Encrypted Amazon EFS for shared WordPress files.
+- Security groups restricting traffic between tiers.
 
-## Wymagania
+## Requirements
 
 - Terraform >= 1.0
-- AWS CLI skonfigurowane z prawami do tworzenia zasobów AWS
-- Konto AWS z możliwością tworzenia EC2, EFS, RDS/Aurora, ELB i VPC
-- Klucz EC2 o nazwie `vockey` w regionie wdrożenia
-- Istniejący AMI WordPress skonfigurowany jako `wp_ami_id`
+- AWS CLI configured with permissions to create AWS resources
+- An AWS account that can create EC2, EFS, RDS/Aurora, ELB and VPC resources
+- An EC2 key pair named `vockey` in the deployment region
+- An existing WordPress AMI set as `wp_ami_id`
 
-## Wdrożenie
+## Deployment
 
-### 1. Konfiguracja zmiennych
+### 1. Configure variables
 
-Domyślne ustawienia znajdują się w `terraform/terraform.tfvars`:
+Default settings are in `terraform/terraform.tfvars`:
 
 ```hcl
 aws_region  = "us-east-1"
@@ -69,19 +71,23 @@ environment = "TEST"
 wp_ami_id   = "ami-0f44c6a5268938774"
 ```
 
-Dostępne wartości środowiska:
+Available environments:
 
-| Środowisko | Typ EC2 aplikacji | Aurora Multi-AZ | Min. / max. instancji |
+| Environment | Application EC2 type | Aurora Multi-AZ | Min / max instances |
 | --- | --- | --- | --- |
-| `TEST` | `t3.micro` | Nie | 1 / 3 |
-| `DEVELOPER` | `t3.small` | Nie | 2 / 3 |
-| `PRODUCTION` | `t3.medium` | Tak | 2 / 6 |
+| `TEST` | `t3.micro` | No | 1 / 3 |
+| `DEVELOPER` | `t3.small` | No | 2 / 3 |
+| `PRODUCTION` | `t3.medium` | Yes | 2 / 6 |
 
-Hasło bazy danych nie powinno być trzymane bezpośrednio w plikach źródłowych. Przed wdrożeniem produkcyjnym przenieś go do zmiennej środowiskowej lub mechanizmu zarządzania sekretami i usuń domyślną wartość.
+The database password has no default value and is not stored in the repository. Set it as an environment variable before deploying:
 
-Terraform może pobrać hasło ze zmiennej środowiskowej `TF_VAR_db_password`.
+```bash
+export TF_VAR_db_password='<your-password>'
+```
 
-### 2. Uruchomienie
+In PowerShell: `$env:TF_VAR_db_password = '<your-password>'`. If the variable is not set, Terraform prompts for the password during `plan` and `apply`.
+
+### 2. Deploy
 
 ```bash
 cd terraform
@@ -92,64 +98,62 @@ terraform plan
 terraform apply
 ```
 
-Weryfikację zasobów można wykonać bezpośrednio po zakończeniu `apply`:
+After `apply` finishes, check that the site responds:
 
 ```bash
-terraform output
-curl -I http://<adres-DNS-Application-Load-Balancer>
+curl -I http://<application-load-balancer-dns-name>
 ```
 
-Projekt nie definiuje obecnie żadnych `output`, więc adresy ALB i NLB należy odczytać z konsoli EC2/AWS albo zdefiniować własne `output` w Terraform.
+The project does not define any `output` values yet, so read the ALB and NLB addresses from the AWS console or add your own Terraform outputs.
 
-## Dostęp administracyjny
+## Administrative access
 
-Serwery bastion znajdują się w podsieciach prywatnych i są przydzielane do publicznego Network Load Balancer na porcie TCP `22`. Po utworzeniu klucza `vockey` można połączyć się przez adres DNS NLB:
+The bastion hosts are in private subnets and are registered with the public Network Load Balancer on TCP port `22`. With the `vockey` key pair in place, connect through the NLB DNS name:
 
 ```bash
-ssh -i labsuser.pem ec2-user@<adres-DNS-Network-Load-Balancer>
+ssh -i labsuser.pem ec2-user@<network-load-balancer-dns-name>
 ```
 
-Bezpośredni SSH do instancji WordPress jest ograniczony do ruchu pochodzącego z grupy bezpieczeństwa bastionów.
+Direct SSH to the WordPress instances is limited to traffic from the bastion security group.
 
-## Struktura projektu
+## Project structure
 
 ```text
 terraform/
-├── providers.tf       # Konfiguracja providerów AWS i Terraform
-├── variables.tf       # Zmienne oraz konfiguracja środowisk
-├── terraform.tfvars   # Konkretne wartości wdrożenia
-├── vpc.tf             # VPC, podsieci, NAT, routing i EIP
-├── security.tf        # Grupy zabezpieczeń
-├── data.tf            # Aurora i EFS
-├── compute.tf         # ALB, ASG, bastiony i NLB
-└── mount_efs.sh       # Instalacja WordPress i montowanie EFS
+├── providers.tf       # AWS provider and Terraform configuration
+├── variables.tf       # Variables and per-environment settings
+├── terraform.tfvars   # Deployment values
+├── vpc.tf             # VPC, subnets, NAT, routing and EIPs
+├── security.tf        # Security groups
+├── data.tf            # Aurora and EFS
+├── compute.tf         # ALB, ASG, bastion hosts and NLB
+└── mount_efs.sh       # WordPress installation and EFS mount
 ```
 
-## Konfiguracja WordPress
+## WordPress setup
 
-Skrypt `mount_efs.sh` wykonywany podczas tworzenia instancji:
+The `mount_efs.sh` script runs when an instance is created. It:
 
-1. aktualizuje Amazon Linux,
-2. instaluje Apache, PHP i `amazon-efs-utils`,
-3. montuje EFS w `/var/www/html`,
-4. pobiera i rozpakowuje WordPress, jeśli katalog EFS jest pusty,
-5. nadaje uprawnienia użytkownikowi `apache`,
-6. uruchamia i włącza usługę `httpd`.
+1. updates Amazon Linux,
+2. installs Apache, PHP and `amazon-efs-utils`,
+3. mounts EFS at `/var/www/html`,
+4. downloads and unpacks WordPress if the EFS directory is empty,
+5. gives ownership of the files to the `apache` user,
+6. starts and enables the `httpd` service.
 
-Po uruchomieniu infrastruktury należy uzupełnić konfigurację WordPressa z danymi endpointu Aurora, nazwą bazy `wordpress`, użytkownikiem `admin` oraz hasłem podanym w Terraform.
+Once the infrastructure is running, complete the WordPress configuration with the Aurora endpoint, the `wordpress` database name, the `admin` user and the password passed to Terraform.
 
-## Usuwanie infrastruktury
+## Removing the infrastructure
 
 ```bash
 cd terraform
 terraform destroy
 ```
 
-Usunięcie zasobów może trwać, ponieważ Terraform usuwa kolejno zależne zasoby sieciowe, bazodanowe i obliczeniowe.
+This can take a while, because Terraform removes the dependent network, database and compute resources in order.
 
-## Znane ograniczenia
+## Known limitations
 
-- `local.current_env` używane w `compute.tf` nie jest zdefiniowane; konfiguracja środowisk definiuje `local.cfg`. Przed wdrożeniem należy ujednolicić nazewnictwo i użyć `local.cfg`.
-- Wartości domyślne oraz parametr `terraform.tfvars` muszą wskazywać ten sam region i istniejące ID AMI.
-- Klucz `vockey` oraz brakujące dane AMI są zależne od konkretnego laboratorium AWS.
-- Brak HTTPS na Application Load Balancerze i ograniczenia SSH zależne od źródła ruchu pozostają do uzupełnienia na środowisku produkcyjnym.
+- The variable defaults and `terraform.tfvars` must point to the same region and to existing AMI IDs.
+- The `vockey` key pair and the AMI IDs depend on a specific AWS lab environment.
+- The Application Load Balancer has no HTTPS and SSH is not restricted by source address. Both need to be addressed before production use.

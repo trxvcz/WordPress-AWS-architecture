@@ -24,7 +24,6 @@ variable "db_password" {
   description = "Database password"
   type        = string
   sensitive   = true
-  default = "SuperTajneHaslo123!"
 }
 
 variable "availability_zones" {
